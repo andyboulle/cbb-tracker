@@ -5,24 +5,83 @@ from email.mime.text import MIMEText
 from datetime import datetime, timedelta
 from config import config
 
-# This function gets all the game objects from the given month-day-year from the API
-def get_yesterdays_games(year, month, day, api_key):
-    url = f'https://api.sportsdata.io/v3/cbb/scores/json/GamesByDateFinal/{year}-{month}-{day}?key={api_key}'
-    response = requests.get(url)
+def normalize_team_name(name):
+    return (
+        name.lower()
+        .replace('north carolina', 'nc')
+        .replace('university', '')
+        .replace('-', ' ')
+        .replace('.', '')
+        .replace(' ', '')
+    )
 
+def get_espn_games(year, month, day, teams):
+    date = datetime.strptime(
+        f'{year}-{month}-{day}', '%Y-%b-%d'
+    ).strftime('%Y%m%d')
+    url = (
+        'https://site.api.espn.com/apis/site/v2/sports/basketball/'
+        'mens-college-basketball/scoreboard'
+    )
+    response = requests.get(
+        url,
+        params={'dates': date, 'groups': 50, 'limit': 500},
+        timeout=20,
+    )
+    response.raise_for_status()
+
+    team_names = {
+        normalize_team_name(team['School']): team['Key']
+        for team in teams
+    }
     games = []
-    for game in response.json():
-        games.append(game)
 
-    return games
+    for event in response.json().get('events', []):
+        competition = event['competitions'][0]
+        competitors = competition['competitors']
+        if len(competitors) != 2:
+            continue
 
-def get_todays_games(year, month, day, api_key):
-    url = f'https://api.sportsdata.io/v3/cbb/scores/json/GamesByDateFinal/{year}-{month}-{day}?key={api_key}'
-    response = requests.get(url)
+        normalized_teams = []
+        for competitor in competitors:
+            espn_team = competitor['team']
+            names = [
+                espn_team.get('location', ''),
+                espn_team.get('displayName', ''),
+                espn_team.get('shortDisplayName', ''),
+            ]
+            team_key = next(
+                (
+                    team_names[normalize_team_name(name)]
+                    for name in names
+                    if normalize_team_name(name) in team_names
+                ),
+                None,
+            )
+            normalized_teams.append(
+                {
+                    'key': team_key,
+                    'name': espn_team.get('abbreviation', espn_team['displayName']),
+                    'score': (
+                        int(competitor['score'])
+                        if competitor.get('score') is not None
+                        else None
+                    ),
+                }
+            )
 
-    games = []
-    for game in response.json():
-        games.append(game)
+        if not any(team['key'] for team in normalized_teams):
+            continue
+
+        games.append(
+            {
+                'HomeTeam': normalized_teams[0]['key'] or normalized_teams[0]['name'],
+                'AwayTeam': normalized_teams[1]['key'] or normalized_teams[1]['name'],
+                'HomeTeamScore': normalized_teams[0]['score'],
+                'AwayTeamScore': normalized_teams[1]['score'],
+                'Status': competition['status']['type']['state'],
+            }
+        )
 
     return games
 
@@ -167,6 +226,11 @@ def main():
     api_key = config['API_KEY']
     team_abbreviations = config['TEAMS']
 
+    # Get team records and calculate season record
+    teams = get_teams_info(api_key, team_abbreviations)
+    team_records = get_teams_records(teams)
+    season_record = get_season_record(team_records)
+
     # Get yesterday's date into the right variables
     yesterdays_date = datetime.now() - timedelta(1)
     yesterdays_date_str = yesterdays_date.strftime('%Y-%b-%d')
@@ -176,15 +240,10 @@ def main():
     day = yesterdays_date_parts[2]
 
     # Get yesterday's games, results, and records
-    yesterdays_games = get_yesterdays_games(year, month, day, api_key)
+    yesterdays_games = get_espn_games(year, month, day, teams)
     filtered_games = filter_games_by_teams(yesterdays_games, team_abbreviations)
     game_results = get_game_results(filtered_games, team_abbreviations)
     daily_record = determine_daily_record(game_results)
-
-    # Get team records and calculate season record
-    teams = get_teams_info(api_key, team_abbreviations)
-    team_records = get_teams_records(teams)
-    season_record = get_season_record(team_records)
 
     # Get today's games
     todays_date = datetime.now()
@@ -193,7 +252,7 @@ def main():
     year = todays_date_parts[0]
     month = todays_date_parts[1]
     day = todays_date_parts[2]
-    todays_games = get_todays_games(year, month, day, api_key)
+    todays_games = get_espn_games(year, month, day, teams)
     filtered_todays_games = filter_todays_games_by_teams(todays_games, team_abbreviations)
 
     # Generate and send the daily report

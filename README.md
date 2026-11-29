@@ -2,6 +2,8 @@
 
 Tracks the wins of college basketball teams. I am in a league where everyone picks 10 college basketball teams at the beginning of the year. At the end of the season, whoever's 10 teams have the most combined wins takes home the trophy. I made this program to send myself a daily email detailing the results for my teams from the day before so I do not constantly have to check google for their scores individually. It also keeps track of each team's individual record and my teams collective record as a whole for the season.
 
+Game scores and schedules come from ESPN's public scoreboard feed. SportsDataIO is still used for the configured team metadata and current season records.
+
 ## Prerequisites
 
 - Python
@@ -35,7 +37,7 @@ Install the required packages to your virtual environment
 pip install -r requirements.txt
 ```
 
-### Making an SportsDataIO Account and Getting a Free API Key
+### Making a SportsDataIO Account and Getting a Free API Key
 
 1. Go to sportsdata.io
 2. Sign up for a free account
@@ -65,6 +67,12 @@ Set the values in the `config.py` file to work for your specific use case:
     - A full list of team keys can be accessed by sending a GET request to this endpoint: https://api.sportsdata.io/v3/cbb/scores/json/teams?key={YOUR_API_KEY}
         - This will return a list of all the game objects from the API
         - Each team object will have a `"KEY"` attribute that holds the team's key
+
+ESPN's public scoreboard feed is used for game scores and schedules. It does not require an API key:
+
+```text
+https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard
+```
 
 Example of a filled out `config.py` file:
 
